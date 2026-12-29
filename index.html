@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>memoQ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Reem+Kufi:wght@500;700&display=swap">
 <style>
 /* Layout: right-hand navigation rail + working area (RTL); data persists in IndexedDB on the viewer's device. Quiet teal-slate palette, amber reserved for error values. */
@@ -51,7 +52,15 @@ button{cursor:pointer}
 
 /* shell */
 .shell{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh}
-.rail{background:var(--surface);border-inline-start:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;gap:18px;position:sticky;top:0;height:100vh;align-self:start}
+.rail{background:var(--surface);border-inline-start:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;gap:18px;position:sticky;top:0;height:100vh;align-self:start;overflow-y:auto}
+.stats table{min-width:0;font-size:.88rem}
+.stats td{padding:5px 4px}
+.stats td+td{text-align:end;font-weight:700}
+.names{font-size:.85rem}
+.names .row{margin-top:8px;gap:4px}
+tr.heard>td{background:var(--good-soft)}
+tr.now>td{background:var(--warn-soft)}
+.key{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--line);vertical-align:middle;margin-inline-end:4px}
 .rail nav{display:grid;gap:4px}
 .nav-btn{background:none;border:0;text-align:start;padding:9px 12px;border-radius:6px;color:var(--muted);font-weight:500}
 .nav-btn:hover{background:var(--surface-2);color:var(--fg)}
@@ -94,6 +103,14 @@ tr:last-child td{border-bottom:0}
 .meta{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:.92rem}
 .meta dt{color:var(--muted)} .meta dd{margin:0}
 audio{width:100%}
+.xlbox{border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+.xlbox summary{cursor:pointer;font-weight:600}
+.xlrow{display:flex;gap:6px;align-items:center;margin-top:6px}
+.xlrow .inp{max-width:220px;padding:3px 8px}
+.seek{display:flex;align-items:center;gap:4px;direction:ltr;margin-top:2px}
+.seek input{flex:1;min-width:90px;height:16px;margin:0;accent-color:var(--accent);cursor:pointer}
+.seek input:disabled{opacity:.35;cursor:default}
+.seek button{background:none;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:.75rem;line-height:1.5}
 .err{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .err:last-child{border-bottom:0}
 .pts{background:var(--warn-soft);color:var(--warn);border-radius:5px;padding:0 8px;font-size:.82rem;font-weight:600;white-space:nowrap}
@@ -129,6 +146,7 @@ textarea.inp{min-height:84px;resize:vertical}
   .shell{grid-template-columns:minmax(0,1fr)}
   .rail{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;border-inline-start:0;border-bottom:1px solid var(--line);padding:10px max(12px,env(safe-area-inset-left,0px));gap:8px}
   .rail nav{display:flex;overflow-x:auto;max-width:100%;order:3;width:100%}
+  .stats,.names{order:4;width:100%}
   .nav-btn{white-space:nowrap}
   .who{margin-top:0;border-top:0;padding-top:0;margin-inline-start:auto;display:flex;align-items:center}
   .evalgrid{grid-template-columns:minmax(0,1fr)}
@@ -141,7 +159,7 @@ textarea.inp{min-height:84px;resize:vertical}
 <div id="toast"><span></span></div>
 <input id="upOne" class="vh" type="file" accept="audio/*" tabindex="-1" aria-hidden="true">
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 try{document.documentElement.dir='rtl';document.documentElement.lang='ar'}catch(e){}
@@ -149,7 +167,7 @@ try{document.documentElement.dir='rtl';document.documentElement.lang='ar'}catch(
 /* ---------- بيانات في الذاكرة فقط: تُمسح عند تحديث الصفحة ---------- */
 const USERS={admin:{pass:'1234',role:'admin',name:'المدير'}};
 const NAV={
-  admin:[['calls','المكالمات'],['errors','قيم الأخطاء']]
+  admin:[['calls','المكالمات'],['errors','أنواع الأخطاء']]
 };
 const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -160,14 +178,16 @@ const fmtTime=t=>new Date(t).toLocaleString('ar-EG',{dateStyle:'short',timeStyle
 const S={user:null,view:'',calls:[],types:[],evals:{},log:[],sel:new Set(),cur:null,draft:{counts:{},notes:''},auto:true,
   f:{from:'',to:'',q:''},open:null,statusFilter:'all',sample:false};
 
-function defaultTypes(){return[
-  {id:'t1',name:'عدم الترحيب أو الختام الصحيح',points:5,active:true},
-  {id:'t2',name:'عدم التحقق من هوية العميل',points:10,active:true},
-  {id:'t3',name:'معلومة غير صحيحة للعميل',points:15,active:true},
-  {id:'t4',name:'أسلوب غير لائق أو مقاطعة العميل',points:20,active:true},
-  {id:'t5',name:'عدم حل المشكلة أو التصعيد الخاطئ',points:10,active:true},
-  {id:'t6',name:'إطالة غير مبررة للمكالمة',points:5,active:true}]}
-S.types=defaultTypes();S.rate=1;S.quick=null;S.qd={counts:{}};S.txLang='arabic';S.txModel='Xenova/whisper-base';S.loaded=false;
+const FIXED_ERRORS=['عدم ذكر اسم السكرتيرة في المكالمة','عدم السؤال عن اسم المتبرع','عدم التحقق من هدف التبرع','عدم سؤال المتبرع زكاة أم صدقة','شرح مبادرة واحدة فقط','عدم الرد على العميل في بداية المكالمة','إنهاء المكالمة قبل نهايتها أو في البداية من طرف السكرتيرة','أصوات وضوضاء أثناء المكالمة'];
+const OLD_EXAMPLES=['عدم الترحيب أو الختام الصحيح','عدم التحقق من هوية العميل','معلومة غير صحيحة للعميل','أسلوب غير لائق أو مقاطعة العميل','عدم حل المشكلة أو التصعيد الخاطئ','إطالة غير مبررة للمكالمة'];
+function defaultTypes(){return FIXED_ERRORS.map((name,i)=>({id:'u'+(i+1),name,points:0,active:true}))}
+/* يشيل الأمثلة القديمة، ويحط الأخطاء الثابتة، ويسيب أي خطأ أضافه المستخدم */
+function mergeTypes(saved){
+  const mine=(saved||[]).filter(t=>!OLD_EXAMPLES.includes(t.name));
+  const fixed=defaultTypes().map(d=>mine.find(t=>t.id===d.id)||mine.find(t=>t.name.trim()===d.name)||d);
+  return[...fixed,...mine.filter(t=>!fixed.includes(t))];
+}
+S.types=defaultTypes();S.emp={};S.xl=null;S.rate=1;S.quick=null;S.qd={counts:{}};S.txLang='ar-EG';S.loaded=false;
 
 function loadSample(){
   const agents=['أحمد سمير','منى عادل','كريم حسن','سارة محمود','يوسف إبراهيم'];
@@ -198,7 +218,7 @@ function addLog(action){S.log.unshift({at:Date.now(),user:S.user?S.user.name:'�
 function toast(m,ms){const t=document.getElementById('toast');t.firstElementChild.textContent=m;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),ms||2600)}
 const pendingCalls=()=>S.calls.filter(c=>c.status==='assigned');
 const scorePill=s=>s>=90?['ممتاز','p-good']:s>=75?['جيد','p-good']:s>=60?['مقبول','p-mid']:['ضعيف','p-bad'];
-const statusPill=s=>s==='done'?['تم التقييم','p-done']:s==='assigned'?['مطلوب مراجعتها','p-assigned']:['جديدة','p-new'];
+const statusPill=s=>s==='done'?['Done ✓','p-done']:s==='assigned'?['مطلوب مراجعتها','p-assigned']:['جديدة','p-new'];
 
 function evalsFiltered(useQ){
   const f=S.f;
@@ -211,10 +231,10 @@ const player=new Audio();let playingId=null;
 function playBtn(c){return`<button class="btn sm" data-act="play" data-play="${esc(c.id)}">${playingId===c.id&&!player.paused?'إيقاف':'تشغيل'}</button>`}
 const fmtSec=t=>{t=Math.max(0,Math.floor(Number.isFinite(t)?t:0));return pad(Math.floor(t/60))+':'+pad(t%60)};
 const timeText=()=>fmtSec(player.currentTime)+' / '+fmtSec(player.duration);
-function playCtl(c){return`<div><div class="row" style="flex-wrap:nowrap;gap:4px">${playBtn(c)}<button class="btn sec sm" data-act="slower">أبطأ</button><span class="num" data-rate style="min-width:36px;text-align:center">${S.rate}×</span><button class="btn sec sm" data-act="faster">أسرع</button>${txBtn(c)}</div><div class="muted num" style="font-size:.8rem" data-time="${esc(c.id)}">${playingId===c.id?timeText():'—'}</div></div>`}
-function setRate(d){const R=[0.5,0.75,1,1.25,1.5,2];let i=R.indexOf(S.rate);i=Math.min(R.length-1,Math.max(0,i+d));S.rate=R[i];player.defaultPlaybackRate=S.rate;player.playbackRate=S.rate;document.querySelectorAll('[data-rate]').forEach(el=>el.textContent=S.rate+'×')}
+function playCtl(c){return`<div><div class="row" style="flex-wrap:nowrap;gap:4px">${playBtn(c)}<button class="btn sec sm" data-act="slower">أبطأ</button><span class="num" data-rate style="min-width:36px;text-align:center">${S.rate}×</span><button class="btn sec sm" data-act="faster">أسرع</button></div><div class="seek"><button type="button" data-act="skip" data-s="-5" data-id="${esc(c.id)}" title="ارجع 5 ثواني">−5</button><input type="range" min="0" max="1000" value="${playingId===c.id&&player.duration?Math.round(player.currentTime/player.duration*1000):0}" data-seek="${esc(c.id)}" ${playingId===c.id?'':'disabled'} aria-label="مكان التشغيل"><button type="button" data-act="skip" data-s="5" data-id="${esc(c.id)}" title="قدّم 5 ثواني">+5</button></div><div class="muted num" style="font-size:.8rem" data-time="${esc(c.id)}">${playingId===c.id?timeText():'—'}</div></div>`}
+function setRate(d){const R=[0.5,0.75,1,1.1,1.25,1.4,1.5,1.6,1.75,2,2.25,2.5,3];let i=R.indexOf(S.rate);i=Math.min(R.length-1,Math.max(0,i+d));S.rate=R[i];player.defaultPlaybackRate=S.rate;player.playbackRate=S.rate;document.querySelectorAll('[data-rate]').forEach(el=>el.textContent=S.rate+'×')}
 player.addEventListener('loadedmetadata',()=>{player.playbackRate=S.rate});
-player.addEventListener('timeupdate',()=>{document.querySelectorAll('[data-time]').forEach(el=>{el.textContent=el.dataset.time===playingId?timeText():'—'})});
+player.addEventListener('timeupdate',()=>{document.querySelectorAll('[data-seek]').forEach(el=>{const on=el.dataset.seek===playingId;el.disabled=!on;if(!el.matches(':active'))el.value=on&&player.duration?Math.round(player.currentTime/player.duration*1000):0});document.querySelectorAll('[data-time]').forEach(el=>{el.textContent=el.dataset.time===playingId?timeText():'—'})});
 let _rt;function scheduleRender(){clearTimeout(_rt);_rt=setTimeout(()=>{if(S.user&&S.view==='calls')render()},400)}
 function probeDuration(c){
   if(c.duration||!c.audioUrl||c._probed)return;c._probed=true;
@@ -238,19 +258,67 @@ function quickToggle(kind,id,on){
     if(on){saveQuick(c,[]);toast('تم تسجيل المكالمة بدون أخطاء')}
     else if(e&&!e.errors.length){removeEval(c)}
   }else{
-    if(on){S.qd={counts:{}};if(e)e.errors.forEach(x=>S.qd.counts[x.id]=x.count);S.quick=id}
+    if(on){S.qd={counts:{},extra:[]};if(e)e.errors.forEach(x=>{if(S.types.some(t=>t.id===x.id))S.qd.counts[x.id]=x.count;else S.qd.extra.push({...x})});S.quick=id}
     else{S.quick=null;if(e&&e.errors.length)removeEval(c)}
   }
   render();
 }
 function quickPanel(c){
   const act=S.types.filter(t=>t.active);
-  return`<div><b>اختر نوع الخطأ</b>${act.map(t=>`<div class="err"><span>${esc(t.name)}</span><span class="pts num">−${t.points}</span><span class="step"><button type="button" data-act="qdec" data-t="${t.id}" aria-label="إنقاص">−</button><output id="qc-${t.id}" class="num">${S.qd.counts[t.id]||0}</output><button type="button" data-act="qinc" data-t="${t.id}" aria-label="زيادة">+</button></span></div>`).join('')}
-  <div class="row" style="justify-content:space-between;margin-top:8px"><div>الدرجة: <b class="num" id="qscore">${qScore()}</b></div><div class="row"><button class="btn" data-act="qsave" data-id="${esc(c.id)}">حفظ</button><button class="btn sec" data-act="qcancel">إلغاء</button></div></div></div>`;
+  return`<div><b>اختر نوع الخطأ</b>${act.map(t=>`<div class="err"><span style="grid-column:span 2">${esc(t.name)}</span><span class="step"><button type="button" data-act="qdec" data-t="${t.id}" aria-label="إنقاص">−</button><output id="qc-${t.id}" class="num">${S.qd.counts[t.id]||0}</output><button type="button" data-act="qinc" data-t="${t.id}" aria-label="زيادة">+</button></span></div>`).join('')}
+  ${(S.qd.extra||[]).map((x,i)=>`<div class="err"><span style="grid-column:span 2">${esc(x.name)} <span class="muted">(خطأ إضافي)</span></span><button type="button" class="btn sec sm" data-act="otherdel" data-i="${i}">مسح</button></div>`).join('')}
+  <div class="row" style="margin-top:8px"><input class="inp" id="otherName" style="flex:1;min-width:200px;max-width:420px" placeholder="اكتب خطأ تاني مش في القايمة" aria-label="خطأ آخر"><button type="button" class="btn sec sm" data-act="otheradd">إضافة</button><label class="chk"><input type="checkbox" id="otherKeep"> احفظه في أنواع الأخطاء</label></div>
+  <div class="row" style="justify-content:flex-end;margin-top:8px"><div class="row"><button class="btn" data-act="qsave" data-id="${esc(c.id)}">حفظ</button><button class="btn sec" data-act="qcancel">إلغاء</button></div></div></div>`;
+}
+function addOther(){
+  const i=document.getElementById('otherName');if(!i)return false;
+  const name=i.value.trim();if(!name)return false;
+  const keep=document.getElementById('otherKeep').checked;
+  const t=S.types.find(x=>x.name.trim()===name)||(keep?{id:'t'+Date.now(),name,points:0,active:true}:null);
+  if(t){if(!S.types.includes(t))S.types.push(t);t.active=true;S.qd.counts[t.id]=Math.max(1,S.qd.counts[t.id]||0)}
+  else if(!S.qd.extra.some(x=>x.name===name))S.qd.extra.push({id:'x'+Date.now(),name,points:0,count:1});
+  i.value='';persist();return true;
 }
 function qScore(){let d=0;S.types.forEach(t=>{d+=(S.qd.counts[t.id]||0)*t.points});return Math.max(0,100-d)}
 function syncPlayBtns(){document.querySelectorAll('[data-play]').forEach(b=>{b.textContent=(b.dataset.play===playingId&&!player.paused)?'إيقاف':'تشغيل'})}
 ['play','pause','ended'].forEach(ev=>player.addEventListener(ev,syncPlayBtns));
+
+/* أي مكالمة تشتغل: تتعلم «اتسمعت» وتتسجل بدون أخطاء لو لسه متقيّمتش */
+function statsHtml(){
+  const all=S.calls.length,heard=S.calls.filter(c=>c.heard).length;
+  const bad=S.calls.filter(c=>S.evals[c.id]&&S.evals[c.id].errors.length).length;
+  const ok=S.calls.filter(c=>S.evals[c.id]&&!S.evals[c.id].errors.length).length;
+  return`<b>سمعت ${heard} من ${all}</b><table><tbody><tr><td><span class="key" style="background:var(--good-soft)"></span>اتسمعت</td><td class="num">${heard}</td></tr><tr><td><span class="key" style="background:var(--surface)"></span>لسه</td><td class="num">${all-heard}</td></tr><tr><td>لا يوجد خطأ</td><td class="num">${ok}</td></tr><tr><td>يوجد خطأ</td><td class="num">${bad}</td></tr><tr><td>الإجمالي</td><td class="num">${all}</td></tr></tbody></table>`;
+}
+function paintRows(){
+  document.querySelectorAll('tr[data-row]').forEach(tr=>{
+    const c=S.calls.find(x=>x.id===tr.dataset.row);if(!c)return;
+    const e=S.evals[c.id];
+    tr.classList.toggle('heard',!!c.heard);tr.classList.toggle('now',playingId===c.id);
+    const ok=tr.querySelector('[data-q="ok"]'),er=tr.querySelector('[data-q="err"]'),p=tr.querySelector('[data-status]');
+    if(ok)ok.checked=!!(e&&!e.errors.length&&S.quick!==c.id);
+    if(er)er.checked=!!((e&&e.errors.length)||S.quick===c.id);
+    if(p){const[l,k]=statusPill(c.status);p.textContent=l;p.className='pill '+k}
+  });
+  const st=document.getElementById('stats');if(st)st.innerHTML=statsHtml();
+}
+player.addEventListener('playing',()=>{
+  const c=S.calls.find(x=>x.id===playingId);if(!c||!S.user)return;
+  if(!c.heard){
+    c.heard=true;
+    if(!S.evals[c.id])saveQuick(c,[]);else persist();
+  }
+  paintRows();
+});
+player.addEventListener('ended',()=>{
+  if(!S.auto||!S.user)return;
+  const i=S.calls.findIndex(c=>c.id===playingId);if(i<0)return;
+  const n=S.calls.slice(i+1).find(c=>c.audioUrl);
+  if(!n){toast('وصلت لآخر مكالمة');return}
+  togglePlay(n.id);
+  const tr=[...document.querySelectorAll('tr[data-row]')].find(x=>x.dataset.row===n.id);
+  if(tr)tr.scrollIntoView({block:'nearest'});
+});
 function togglePlay(id){
   const c=S.calls.find(x=>x.id===id);if(!c||!c.audioUrl)return;
   if(playingId===id&&!player.paused){player.pause();return}
@@ -259,7 +327,6 @@ function togglePlay(id){
 }
 
 /* ---------- التخزين الدائم على الجهاز (IndexedDB) ---------- */
-const DL={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}};
 const DB={db:null,ok:false};
 function idbOpen(){return new Promise((res,rej)=>{
   const to=setTimeout(()=>rej(new Error('timeout')),4000);
@@ -275,7 +342,7 @@ function idbTx(stores,mode,fn){
 function snapshot(){
   return{v:1,session:S.user?'admin':null,savedAt:Date.now(),
     calls:S.calls.map(c=>{const{audioUrl,_probed,_blob,_blobSaved,...rest}=c;rest.hasAudio=!!c._blob;return rest}),
-    evals:S.evals,types:S.types,log:S.log.slice(0,300),rate:S.rate,auto:S.auto,sample:S.sample};
+    evals:S.evals,types:S.types,emp:S.emp,xl:S.xl,log:S.log.slice(0,300),rate:S.rate,auto:S.auto,sample:S.sample};
 }
 let _pt;
 function persist(){if(!DB.ok||!S.loaded)return;clearTimeout(_pt);_pt=setTimeout(flush,150)}
@@ -300,9 +367,17 @@ async function initStore(){
     try{const ls=JSON.parse(localStorage.getItem('memoq-state')||'null');if(ls&&(!st||(ls.savedAt||0)>(st.savedAt||0)))st=ls}catch(e){}
     if(st){
       S.calls=st.calls||[];S.evals=st.evals||{};
-      S.types=(st.types&&st.types.length)?st.types:defaultTypes();
+      S.types=mergeTypes(st.types);
       S.log=st.log||[];if(st.session&&USERS[st.session])S.user=USERS[st.session];S.rate=st.rate||1;S.auto=st.auto!==false;S.sample=!!st.sample;
       player.defaultPlaybackRate=S.rate;
+      S.emp=st.emp||{};
+      S.xl=xlCfg(st.xl);
+      S.calls.forEach(c=>{
+        if(c.agent&&!(c.agent in S.emp))S.emp[c.agent]=c.code||'';
+        if(c.heard===undefined)c.heard=c.status==='done';
+        if(!c.customer&&c.file)c.customer=phoneFromName(c.file);
+        const fc=codeFromName(c.file);if(fc){c.code=fc;if(c.agent)S.emp[c.agent]=fc}
+      });
       for(const c of S.calls){
         if(!c.hasAudio)continue;
         try{
@@ -312,7 +387,9 @@ async function initStore(){
       }
     }
   }catch(e){DB.ok=false}
+  S.xl=xlCfg(S.xl);
   S.loaded=true;
+  persist();
   S.calls.forEach(probeDuration);
   render();
 }
@@ -365,30 +442,36 @@ function undoDelete(){
 /* ---------- تحويل المكالمة إلى نص ---------- */
 const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;
 const T={run:null};
-const autoTxSupported=()=>typeof Worker!=='undefined'&&typeof WebAssembly!=='undefined'&&!!(window.AudioContext||window.webkitAudioContext)&&typeof OfflineAudioContext!=='undefined';
+const AC=window.AudioContext||window.webkitAudioContext;
+// المتصفحات الأقدم تتجاهل مسار الصوت الممرر وتستمع للميكروفون، لذلك نشترط Chrome/Edge 135 على الكمبيوتر
+const chromeVer=Number((navigator.userAgent.match(/Chrome\/(\d+)/)||[])[1]||0);
+const autoTxSupported=()=>!!SRC&&!!AC&&chromeVer>=135&&!/Android|Mobile/i.test(navigator.userAgent);
 function txBtn(c){
   const t=!!(c.tx&&c.tx.text);
   const run=T.run&&T.run.id===c.id;
-  return`<button class="btn sec sm ico ${t||run?'has':''}" data-act="tx" data-id="${esc(c.id)}" title="${t?'عرض نص المكالمة':'تحويل المكالمة إلى نص'}" aria-label="${t?'عرض نص المكالمة':'تحويل المكالمة إلى نص'} ${esc(c.id)}" aria-expanded="${S.txOpen===c.id}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 12h7M9 16h7"/></svg></button>`;
+  return`<button class="btn sec sm ico ${t||run?'has':''}" data-act="tx" data-id="${esc(c.id)}" style="gap:4px;white-space:nowrap" title="${t?'عرض نص المكالمة':'تفريغ المكالمة إلى نص'}" aria-label="${t?'عرض نص المكالمة':'تفريغ المكالمة إلى نص'} ${esc(c.id)}" aria-expanded="${S.txOpen===c.id}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 12h7M9 16h7"/></svg><span>${run?'جاري التفريغ':t?'النص':'تفريغ'}</span></button>`;
 }
-function txLive(c){return c.tx?c.tx.text:''}
+function txLive(c){
+  if(T.run&&T.run.id===c.id){const r=T.run;return[r.base,r.final,r.interim].filter(Boolean).join(r.base||r.final?'\n':'')}
+  return c.tx?c.tx.text:'';
+}
 function txPanel(c){
   const running=T.run&&T.run.id===c.id;
   const auto=autoTxSupported()&&c.audioUrl;
   const text=txLive(c);
-  return`<div class="tx"><div class="row" style="justify-content:space-between"><b>نص المكالمة <span class="muted num" dir="auto">${esc(c.file||"")}</span></b>${c.tx&&c.tx.at?`<span class="muted num" style="font-size:.82rem">آخر تعديل ${fmtTime(c.tx.at)}${c.tx.src==='auto'?' · تحويل تلقائي':c.tx.src==='import'?' · مستورد':''}</span>`:''}</div>
-  <textarea class="inp tx-area" id="txa" data-txa="${esc(c.id)}" dir="auto" ${running?'readonly':''} placeholder="${c.audioUrl?'اضغط «تحويل إلى نص» أو الصق نص المكالمة هنا. أي تعديل يُحفظ تلقائيًا.':'الصق نص المكالمة هنا. أي تعديل يُحفظ تلقائيًا.'}">${esc(text)}</textarea>
-  <div class="tx-status" id="txStatus" role="status">${esc(running?(S.txMsg||'جاري التحويل...'):(S.txMsgFor===c.id?S.txMsg:''))}</div>
+  return`<div class="tx"><div class="row" style="justify-content:space-between"><b>نص المكالمة <span class="muted num" dir="auto">${esc(c.file||"")}</span></b>${c.tx&&c.tx.at?`<span class="muted num" style="font-size:.82rem">آخر تعديل ${fmtTime(c.tx.at)}${c.tx.src==='auto'?' · تفريغ تلقائي':c.tx.src==='import'?' · مستورد':''}</span>`:''}</div>
+  <textarea class="inp tx-area" id="txa" data-txa="${esc(c.id)}" dir="auto" ${running?'readonly':''} placeholder="${c.audioUrl?'اضغط «تفريغ المكالمة» أو الصق نص المكالمة هنا. أي تعديل يُحفظ تلقائيًا.':'الصق نص المكالمة هنا. أي تعديل يُحفظ تلقائيًا.'}">${esc(text)}</textarea>
+  <div class="tx-status" id="txStatus" role="status">${esc(running?(S.txMsg||'جاري التفريغ...'):(S.txMsgFor===c.id?S.txMsg:''))}</div>
   <div class="row">
-    ${running?`<button class="btn bad sm" data-act="txstop">إيقاف التحويل</button>`
-      :auto?`<button class="btn sm" data-act="txauto" data-id="${esc(c.id)}">تحويل إلى نص</button><select class="inp" style="width:auto;padding:4px 8px" data-txlang aria-label="لغة المكالمة"><option value="arabic" ${S.txLang==='arabic'?'selected':''}>عربي</option><option value="english" ${S.txLang==='english'?'selected':''}>English</option></select><select class="inp" style="width:auto;padding:4px 8px" data-txmodel aria-label="دقة التحويل"><option value="Xenova/whisper-base" ${S.txModel==='Xenova/whisper-base'?'selected':''}>سريع (أخف)</option><option value="Xenova/whisper-small" ${S.txModel==='Xenova/whisper-small'?'selected':''}>أدق (أبطأ وأثقل)</option></select>`
-      :`<span class="tx-status">التحويل إلى نص غير متاح في هذا المتصفح. جرّب Chrome أو Edge حديثًا، أو الصق النص أو استورده من ملف.</span>`}
+    ${running?`<button class="btn bad sm" data-act="txstop">إيقاف التفريغ</button>`
+      :auto?`<button class="btn sm" data-act="txauto" data-id="${esc(c.id)}">${c.tx&&c.tx.text?'تفريغ مرة أخرى (يُضاف بعد النص الحالي)':'تفريغ المكالمة'}</button><select class="inp" style="width:auto;padding:4px 8px" data-txlang aria-label="لغة المكالمة"><option value="ar-EG" ${S.txLang==='ar-EG'?'selected':''}>عربي (مصر)</option><option value="ar-SA" ${S.txLang==='ar-SA'?'selected':''}>عربي (السعودية)</option><option value="en-US" ${S.txLang==='en-US'?'selected':''}>English</option></select>`
+      :`<span class="tx-status">التفريغ التلقائي يحتاج Chrome أو Edge حديثًا على الكمبيوتر. يمكنك لصق النص أو استيراده من ملف.</span>`}
     <label class="btn sec sm" style="cursor:pointer;position:relative">استيراد من ملف نصي<input class="vh" type="file" accept=".txt,.srt,.vtt,.md,text/plain" data-txfile="${esc(c.id)}"></label>
     <button class="btn sec sm" data-act="txcopy" ${text?'':'disabled'}>نسخ</button>
     <button class="btn sec sm" data-act="txdl" data-id="${esc(c.id)}" ${text?'':'disabled'}>تنزيل TXT</button>
     <button class="btn sec sm badt" data-act="txdel" data-id="${esc(c.id)}" ${c.tx&&!running?'':'disabled'}>مسح النص</button>
   </div>
-  ${auto&&!running?`<div class="tx-status">التحويل يتم على جهازك بنموذج Whisper ولا يُرفع الصوت إلى أي مكان. أول مرة يُحمَّل النموذج من الإنترنت (من 80 إلى 250 ميجابايت تقريبًا حسب الدقة) ثم يُحفظ في المتصفح. المكالمة الطويلة قد تستغرق عدة دقائق، فراجع النص بعد انتهائه.</div>`:''}
+  ${auto&&!running?`<div class="tx-status">التفريغ يعمل في الخلفية بدون صوت ولا يحتاج تشغيل التسجيل. يستغرق مدة المكالمة نفسها تقريبًا، فاترك الصفحة مفتوحة. يستخدم خدمة التعرف على الصوت في المتصفح، وقد تُرسل الصوت إلى خوادم الشركة المطورة له. الدقة تتفاوت حسب جودة التسجيل واللهجة، فراجع النص قبل الاعتماد عليه في التقييم.</div>`:''}
   </div>`;
 }
 function txSetStatus(m,id){S.txMsg=m;S.txMsgFor=id||S.txMsgFor;const el=document.getElementById('txStatus');if(el)el.textContent=m}
@@ -397,69 +480,93 @@ function txShowLive(){
   const c=S.calls.find(x=>x.id===r.id);const ta=document.getElementById('txa');
   if(c&&ta&&ta.dataset.txa===r.id){ta.value=txLive(c);ta.scrollTop=ta.scrollHeight}
 }
-const WHISPER_VER='3.5.2';
-const WORKER_SRC=[
-"import {pipeline,env} from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@"+WHISPER_VER+"';",
-"env.allowLocalModels=false;",
-"const pipes={};",
-"self.onmessage=async e=>{",
-"  const {id,model,audio,language}=e.data;",
-"  try{",
-"    if(!pipes[model]){",
-"      const files={};",
-"      pipes[model]=await pipeline('automatic-speech-recognition',model,{progress_callback:p=>{",
-"        if(p&&p.status==='progress'&&p.file){files[p.file]=p;let l=0,t=0;for(const k in files){l+=files[k].loaded||0;t+=files[k].total||0}self.postMessage({id,type:'progress',pct:t?Math.round(l/t*100):0})}",
-"      }});",
-"    }",
-"    self.postMessage({id,type:'working'});",
-"    const out=await pipes[model](audio,{language,task:'transcribe',chunk_length_s:30,stride_length_s:5});",
-"    self.postMessage({id,type:'done',text:(out.text||'').trim()});",
-"  }catch(err){self.postMessage({id,type:'error',message:String((err&&err.message)||err)})}",
-"};"].join('\n');
-let _wk=null;
-function getWorker(){if(_wk)return _wk;const url=URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/javascript'}));_wk=new Worker(url,{type:'module'});return _wk}
-function killWorker(){if(_wk){try{_wk.terminate()}catch(e){}_wk=null}}
-async function decode16k(blob){
-  const buf=await blob.arrayBuffer();
-  const AC=window.AudioContext||window.webkitAudioContext;
-  const ctx=new AC();
-  let ab;try{ab=await ctx.decodeAudioData(buf)}finally{try{ctx.close()}catch(e){}}
-  const off=new OfflineAudioContext(1,Math.max(1,Math.ceil(ab.duration*16000)),16000);
-  const s=off.createBufferSource();s.buffer=ab;s.connect(off.destination);s.start();
-  const out=await off.startRendering();
-  return new Float32Array(out.getChannelData(0));
-}
 function stopAutoTx(silent){
   const r=T.run;if(!r)return;
-  r.stopping=true;killWorker();T.run=null;
-  if(!silent){S.txMsgFor=r.id;S.txMsg='تم إيقاف التحويل.';render()}
+  r.stopping=true;
+  clearInterval(r.tick);clearTimeout(r.watch);clearTimeout(r.startT);clearTimeout(r.endT);clearTimeout(r.finT);
+  if(r.rec){r.rec.onend=r.rec.onresult=r.rec.onerror=r.rec.onstart=null;try{r.rec.abort()}catch(e){}}
+  if(r.node){r.node.onended=null;try{r.node.stop()}catch(e){}}
+  try{r.ctx.close()}catch(e){}
+  const c=S.calls.find(x=>x.id===r.id);
+  T.run=null;
+  // ما لم يؤكده المتصفح بعد يُحفظ أيضًا حتى لا تضيع آخر الكلمات
+  const added=[r.final,r.interim.trim()].filter(Boolean).join('\n');
+  if(c&&added){c.tx={text:[r.base,added].filter(Boolean).join('\n').trim(),at:Date.now(),src:'auto'};addLog(`تفريغ المكالمة ${c.id} إلى نص`+(r.complete?'':' (غير مكتمل)'))}
+  if(!silent){
+    S.txMsgFor=r.id;
+    S.txMsg=r.error?r.error+(added?' النص الذي وصل محفوظ لكنه غير مكتمل.':''):!added?(r.complete?'انتهى التسجيل ولم يتعرف المتصفح على أي كلام.':'تم الإيقاف دون نص.'):r.complete?'اكتمل التفريغ وحُفظ النص. راجعه وعدّل ما يلزم.':'تم الإيقاف. النص المحفوظ يغطي جزءًا من المكالمة فقط.';
+    render();toast(r.error?'تعذر إكمال التفريغ':r.complete&&added?'اكتمل تفريغ المكالمة':'توقف التفريغ');
+  }else if(S.user&&r.complete)toast('اكتمل تفريغ المكالمة');
 }
 async function startAutoTx(id){
   const c=S.calls.find(x=>x.id===id);
   if(!c||!c._blob||!autoTxSupported())return;
   stopAutoTx(true);
-  const run={id,stopping:false};T.run=run;S.txMsgFor=id;S.txMsg='جاري قراءة ملف الصوت...';render();
-  const fail=m=>{if(T.run!==run)return;killWorker();T.run=null;S.txMsg=m;S.txMsgFor=id;render()};
-  let audio;
-  try{audio=await decode16k(c._blob)}catch(e){fail('تعذر قراءة هذا الملف الصوتي. قد تكون صيغته غير مدعومة في المتصفح.');return}
+  // يُنشأ داخل ضغطة الزر. لا يتصل بالسماعات، فلا يُسمع أي صوت
+  let ctx;try{ctx=new AC()}catch(e){toast('تعذر بدء معالجة الصوت في هذا المتصفح.',5000);return}
+  const resumed=ctx.resume().catch(()=>{});
+  const run={id,ctx,node:null,rec:null,base:(c.tx&&c.tx.text)||'',final:'',interim:'',stopping:false,got:false,complete:false,sourceDone:false,error:'',quick:0,lang:S.txLang};
+  T.run=run;S.txMsgFor=id;S.txMsg='جاري تجهيز التسجيل...';
+  render();
+  const fail=m=>{if(T.run!==run)return;run.error=m;stopAutoTx(false)};
+  const finish=()=>{if(T.run!==run)return;run.complete=true;stopAutoTx(false)};
+  let buffer,track,dest;
+  try{await resumed;buffer=await ctx.decodeAudioData(await c._blob.arrayBuffer())}
+  catch(e){fail('تعذر قراءة هذا الملف الصوتي. جرّب تحويله إلى MP3 أو WAV.');return}
   if(T.run!==run)return;
-  let w;
-  try{w=getWorker()}catch(e){fail('هذا المتصفح لا يدعم تشغيل التحويل. جرّب Chrome أو Edge حديثًا.');return}
-  w.onerror=()=>fail('تعذر تحميل نموذج التحويل. تحقق من الاتصال بالإنترنت، ومن أن الصفحة مفتوحة من رابط https وليس من ملف على الجهاز.');
-  w.onmessage=ev=>{
-    const m=ev.data;if(T.run!==run||m.id!==id)return;
-    if(m.type==='progress')txSetStatus('جاري تحميل النموذج لأول مرة '+m.pct+'%',id);
-    else if(m.type==='working')txSetStatus('جاري تحويل الصوت إلى نص. قد يستغرق ذلك عدة دقائق...',id);
-    else if(m.type==='done'){
-      T.run=null;S.txMsgFor=id;
-      if(m.text){c.tx={text:m.text,at:Date.now(),src:'auto'};addLog('تحويل المكالمة '+c.id+' إلى نص');S.txMsg='تم حفظ النص. راجعه وعدّل ما يلزم.'}
-      else S.txMsg='لم يُكتشف كلام في هذا التسجيل.';
-      render();
-    }
-    else if(m.type==='error')fail('تعذر التحويل: '+m.message);
+  try{
+    dest=ctx.createMediaStreamDestination();
+    run.node=ctx.createBufferSource();run.node.buffer=buffer;run.node.connect(dest);
+    track=dest.stream.getAudioTracks()[0];
+  }catch(e){fail('تعذر تجهيز صوت التسجيل في هذا المتصفح.');return}
+  const total=buffer.duration;
+  let t0=null,lastStart=0;
+  const feed=()=>{
+    if(T.run!==run||t0!==null)return;
+    t0=ctx.currentTime;
+    run.node.onended=()=>{
+      run.sourceDone=true;clearInterval(run.tick);
+      txSetStatus('جاري إنهاء النص...',id);
+      // مهلة قصيرة لاستلام آخر الجمل ثم الإغلاق
+      run.endT=setTimeout(()=>{try{run.rec.stop()}catch(e){finish()}},2500);
+      run.finT=setTimeout(finish,12000);
+    };
+    run.node.start();
+    run.tick=setInterval(()=>{
+      const p=Math.min(total,ctx.currentTime-t0);
+      if(ctx.state!=='running'){txSetStatus('توقفت معالجة الصوت مؤقتًا. أبقِ الصفحة مفتوحة.',id);ctx.resume().catch(()=>{});return}
+      txSetStatus(`جاري التفريغ في الخلفية... ${Math.floor(p/total*100)}% (${fmtSec(p)} من ${fmtSec(total)})`+(!run.got&&p>25?' · لم يصل أي نص بعد':''),id);
+    },500);
   };
-  txSetStatus('جاري تجهيز النموذج...',id);
-  w.postMessage({id,model:S.txModel,audio,language:S.txLang},[audio.buffer]);
+  const rec=new SRC();run.rec=rec;
+  rec.lang=run.lang;rec.continuous=true;rec.interimResults=true;
+  rec.onstart=()=>{lastStart=Date.now();feed()};
+  rec.onresult=ev=>{
+    run.got=true;let interim='';
+    for(let i=ev.resultIndex;i<ev.results.length;i++){
+      const r=ev.results[i];
+      if(r.isFinal){const t=r[0].transcript.trim();if(t)run.final+=(run.final?'\n':'')+t}else interim+=r[0].transcript;
+    }
+    run.interim=interim;txShowLive();
+  };
+  rec.onerror=ev=>{
+    if(ev.error==='no-speech'||ev.error==='aborted')return;
+    if(ev.error==='not-allowed'||ev.error==='service-not-allowed')fail('المتصفح لا يسمح بالتعرف على الصوت داخل هذه الصفحة. الصق النص يدويًا أو استورده من ملف.');
+    else if(ev.error==='language-not-supported')fail('اللغة المختارة غير مدعومة في هذا المتصفح. جرّب لغة أخرى.');
+    else if(ev.error==='network')fail('تعذر الاتصال بخدمة التعرف على الصوت. تحقق من الإنترنت.');
+    else fail('توقف التعرف على الصوت ('+ev.error+').');
+  };
+  rec.onend=()=>{
+    if(T.run!==run||run.stopping)return;
+    if(run.interim.trim()){run.final+=(run.final?'\n':'')+run.interim.trim();run.interim='';txShowLive()}
+    if(run.sourceDone){finish();return}
+    run.quick=Date.now()-lastStart<1000?run.quick+1:0;
+    if(run.quick>5){fail('خدمة التعرف على الصوت تتوقف باستمرار.');return}
+    try{rec.start(track)}catch(e){fail('تعذر استئناف التعرف على الصوت.')}
+  };
+  try{rec.start(track)}catch(e){fail('تعذر بدء التعرف على الصوت: '+(e&&e.message?e.message:'خطأ غير معروف'));return}
+  run.startT=setTimeout(()=>fail('لم تبدأ خدمة التعرف على الصوت في هذا المتصفح.'),15000);
+  const started=rec.onstart;rec.onstart=()=>{clearTimeout(run.startT);started()};
 }
 function cleanSubtitle(s){
   return String(s).replace(/^﻿/,'').replace(/^WEBVTT.*$/m,'')
@@ -478,6 +585,8 @@ function render(){
     <aside class="rail">
       <div class="brand">memo<b>Q</b></div>
       <nav>${items.map(([k,l])=>`<button class="nav-btn ${S.view===k?'on':''}" data-act="nav" data-v="${k}">${l}</button>`).join('')}</nav>
+      <div class="stats" id="stats">${statsHtml()}</div>
+      <details class="names" ${S.namesOpen?'open':''}><summary data-act="names">أسماء الموظفين المحفوظة (${Object.keys(S.emp).length})</summary><div class="row">${Object.keys(S.emp).map(n=>`<button class="btn sec sm" data-act="delname" data-n="${esc(n)}" title="مسح الاسم">${esc(n)} ×</button>`).join('')}</div></details>
       <div class="who"><span>${esc(S.user.name)}</span><button class="btn sec sm" data-act="logout">تسجيل الخروج</button></div>
     </aside>
     <main class="main gutter">
@@ -493,6 +602,8 @@ function loginView(){return`<div class="login gutter"><form class="login-card" i
   <div class="field"><label for="p">كلمة المرور</label><input class="inp" id="p" type="password" autocomplete="current-password" dir="ltr" required></div>
   <div id="loginErr" class="muted" role="alert" style="color:var(--bad)"></div>
   <button class="btn" type="submit">دخول</button>
+  <div class="demo-hint"><span>حساب تجريبي: اسم المستخدم admin وكلمة المرور 1234</span>
+    <div class="row"><button type="button" class="btn sec sm" data-act="fill" data-u="admin">تعبئة تلقائية</button></div></div>
 </form></div>`}
 
 function dateFilter(withQ){return`<div class="filters">
@@ -545,36 +656,38 @@ function callsView(){
   return`<div class="head"><div><h1>المكالمات</h1><div class="muted">أضف التسجيلات الصوتية ثم قيّم كل مكالمة بسرعة</div></div></div>
   <section class="panel"><h2>إضافة التسجيلات</h2>
     <div class="drop">
-      <div>اختر ملفات صوتية وسيُنشأ لكل ملف مكالمة باسمه. الملفات تبقى على جهازك ولا تُرفع إلى أي مكان. إن كان اسم الملف يحتوي رقم موبايل العميل (مثل 01012345678_مكالمة.mp3) يُحفظ في خانة العميل، وتاريخ المكالمة يؤخذ من اسم الملف إن احتوى تاريخًا (مثل 20261027)، وإلا من تاريخ الملف على جهازك.</div>
+      <div>اختر ملفات صوتية وسيُنشأ لكل ملف مكالمة باسمه. الملفات تُحفظ على جهازك. رقم العميل (موبايل أو أرضي) يؤخذ من آخر اسم الملف قبل الامتداد، وتاريخ المكالمة يؤخذ من اسم الملف إن احتوى تاريخًا (مثل 20261027)، وإلا من تاريخ الملف على جهازك.</div>
       <div class="row">
-        <label class="btn" style="cursor:pointer;position:relative">اختيار ملفات صوتية<input id="aud" class="vh" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.amr,.wma,.opus,.flac" multiple></label>
+        <label class="btn" style="cursor:pointer;position:relative">اختيار ملفات صوتية<input id="aud" class="vh" type="file" accept="audio/*,.mp3,.wav,.wave,.m4a,.ogg,.aac,.amr,.wma,.opus,.flac" multiple></label>
       </div>
       ${S.msg?`<div class="pill p-assigned" style="white-space:normal">${esc(S.msg)}</div>`:''}
     </div></section>
   <section class="panel">
     <div class="filters">
       <div class="field"><label for="sf">الحالة</label><select class="inp" id="sf" data-sf>
-        ${[['all','الكل'],['new','جديدة'],['done','تم التقييم']].map(([v,l])=>`<option value="${v}" ${S.statusFilter===v?'selected':''}>${l}</option>`).join('')}</select></div>
+        ${[['all','الكل'],['new','جديدة'],['done','Done']].map(([v,l])=>`<option value="${v}" ${S.statusFilter===v?'selected':''}>${l}</option>`).join('')}</select></div>
+      <label class="chk"><input type="checkbox" id="autoNext" ${S.auto?'checked':''}> تشغيل المكالمة التالية تلقائيًا</label>
       <button class="btn sec" data-act="selall" ${list.length?'':'disabled'}>${allSel?'إلغاء تحديد الكل':'تحديد كل المعروض'}</button>
       <button class="btn sec" data-act="export" data-scope="calls">تصدير إلى Excel</button>
       <button class="btn sec badt" data-act="delsel" ${S.sel.size?'':'disabled'}>حذف المحدد (${S.sel.size})</button>
       <button class="btn sec badt" data-act="delall" ${S.calls.length?'':'disabled'}>مسح كل المكالمات</button>
     </div>
+    ${xlPanel()}
     ${S.undo?`<div class="notice info" role="status"><span>تم حذف ${S.undo.calls.length} مكالمة.</span><button class="btn sm" data-act="undo">تراجع</button></div>`:''}
     ${(S.delAsk==='sel'||S.delAsk==='all')?`<div class="notice danger" role="alert"><span>سيتم حذف ${S.delAsk==='all'?S.calls.length:S.sel.size} مكالمة مع تسجيلاتها وتقييماتها ونصوصها. ستظهر لك خانة «تراجع» بعد الحذف لبضع ثوانٍ.</span><button class="btn bad sm" data-act="delgo">نعم، احذف</button><button class="btn sec sm" data-act="delno">إلغاء</button></div>`:''}
-    ${list.length?`<div class="scroll"><table><thead><tr><th></th><th>الموظف</th><th>العميل</th><th>التاريخ</th><th>النوع</th><th>المدة</th><th>التسجيل</th><th>التقييم السريع</th><th>الحالة</th><th></th></tr></thead><tbody>
-      ${list.map(c=>{const[sl,sc]=statusPill(c.status);return`<tr>
+    ${list.length?`<div class="scroll"><table><thead><tr><th></th><th>الموظف</th><th>كود الموظف</th><th>اسم المتبرع</th><th>العميل</th><th>التاريخ</th><th>النوع</th><th>المدة</th><th>التسجيل</th><th>التقييم السريع</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${list.map(c=>{const[sl,sc]=statusPill(c.status);return`<tr data-row="${esc(c.id)}" class="${c.heard?'heard':''} ${playingId===c.id?'now':''}">
         <td><input type="checkbox" data-sel="${esc(c.id)}" ${S.sel.has(c.id)?'checked':''} aria-label="تحديد ${esc(c.id)}"></td>
-        <td><input class="inp" style="min-width:130px;padding:4px 8px" value="${esc(c.agent)}" data-ca="${esc(c.id)}" placeholder="اكتب اسم الموظف" aria-label="اسم الموظف"></td><td><input class="inp num" dir="ltr" style="min-width:130px;padding:4px 8px" value="${esc(c.customer)}" data-cc="${esc(c.id)}" placeholder="رقم العميل" aria-label="رقم العميل"></td><td><input class="inp num" type="date" value="${/^\d{4}-\d{2}-\d{2}$/.test(c.date)?c.date:''}" data-cd="${esc(c.id)}" style="min-width:140px;padding:4px 8px" aria-label="تاريخ المكالمة"></td>
+        <td><input class="inp" list="agentNames" autocomplete="off" style="min-width:130px;padding:4px 8px" value="${esc(c.agent)}" data-ca="${esc(c.id)}" placeholder="اكتب اسم الموظف" aria-label="اسم الموظف"></td><td><input class="inp num" style="width:90px;padding:4px 8px" value="${esc(c.code||'')}" data-code="${esc(c.id)}" placeholder="الكود" aria-label="كود الموظف"></td><td><input class="inp" style="min-width:130px;padding:4px 8px" value="${esc(c.donor||'')}" data-donor="${esc(c.id)}" placeholder="اسم المتبرع" aria-label="اسم المتبرع"></td><td><input class="inp num" dir="ltr" style="min-width:130px;padding:4px 8px" value="${esc(c.customer)}" data-cc="${esc(c.id)}" placeholder="رقم العميل" aria-label="رقم العميل"></td><td><input class="inp num" type="date" value="${/^\d{4}-\d{2}-\d{2}$/.test(c.date)?c.date:''}" data-cd="${esc(c.id)}" style="min-width:140px;padding:4px 8px" aria-label="تاريخ المكالمة"></td>
         <td><select class="inp" style="padding:4px 8px" data-cdir="${esc(c.id)}" aria-label="نوع المكالمة"><option value="صادر" ${c.direction!=='وارد'?'selected':''}>صادر</option><option value="وارد" ${c.direction==='وارد'?'selected':''}>وارد</option></select></td><td class="num">${esc(c.duration)}</td>
-        <td>${c.audioUrl?playCtl(c):`<div class="row" style="flex-wrap:nowrap"><span class="muted num">${esc(c.file||'غير مرتبط')}</span>${c.tx?txBtn(c):''}</div>`}</td>
+        <td>${c.audioUrl?playCtl(c):`<span class="muted num">${esc(c.file||'غير مرتبط')}</span>`}</td>
         <td><div class="qa"><label class="chk"><input type="checkbox" data-q="ok" data-id="${esc(c.id)}" ${(S.evals[c.id]&&!S.evals[c.id].errors.length&&S.quick!==c.id)?'checked':''}> لا يوجد خطأ</label><label class="chk"><input type="checkbox" data-q="err" data-id="${esc(c.id)}" ${((S.evals[c.id]&&S.evals[c.id].errors.length)||S.quick===c.id)?'checked':''}> يوجد خطأ</label></div></td>
-        <td><span class="pill ${sc}">${sl}</span></td>
+        <td><span class="pill ${sc}" data-status>${sl}</span></td>
         <td><div class="row" style="flex-wrap:nowrap">${S.delAsk===c.id?`<span class="askdel" role="alert">حذف المكالمة؟ <button class="btn bad sm" data-act="delgo">نعم</button><button class="btn sec sm" data-act="delno">لا</button></span>`:`<button class="btn sec sm ico badt" data-act="delrow" data-id="${esc(c.id)}" title="حذف المكالمة" aria-label="حذف المكالمة ${esc(c.id)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/></svg></button>`}</div></td></tr>
-        ${S.txOpen===c.id?`<tr class="detail"><td colspan="10">${txPanel(c)}</td></tr>`:''}
-        ${S.quick===c.id?`<tr class="detail"><td colspan="10">${quickPanel(c)}</td></tr>`:''}
+        ${S.quick===c.id?`<tr class="detail"><td colspan="12">${quickPanel(c)}</td></tr>`:''}
         `}).join('')}</tbody></table></div>`
       :'<div class="empty">لا توجد مكالمات بعد. اختر ملفات صوتية من الأعلى لإضافتها.</div>'}
+    <datalist id="agentNames">${Object.keys(S.emp).map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>
   </section>`}
 
 function resultsTable(list,mgr){
@@ -605,18 +718,14 @@ function agentsView(){
   ${rows.map(([n,a])=>{const m=avg(a.s);const[l,c]=scorePill(m);return`<tr><td>${esc(n)}</td><td class="num">${a.n}</td><td><span class="pill ${c}">${m} · ${l}</span></td><td class="num">${a.err}</td><td class="num">${(a.err/a.n).toFixed(1)}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty">لا توجد تقييمات في هذه الفترة</div>'}</section>`}
 
 function errorsView(){
-  return`<div class="head"><div><h1>قيم الأخطاء</h1><div class="muted">يحدد المدير عدد النقاط التي تُخصم عن كل خطأ. الدرجة النهائية = 100 ناقص مجموع النقاط المخصومة.</div></div></div>
-  <div class="banner">الأسماء والقيم الموجودة الآن أمثلة للتجربة. عدّلها كما تريد.</div>
-  <section class="panel"><div class="scroll"><table><thead><tr><th>اسم الخطأ</th><th>النقاط المخصومة</th><th>مفعّل</th></tr></thead><tbody>
+  return`<div class="head"><div><h1>أنواع الأخطاء</h1><div class="muted">قائمة الأخطاء التي تختار منها عند تقييم المكالمة.</div></div></div>
+  <section class="panel"><div class="scroll"><table><thead><tr><th>اسم الخطأ</th><th>مفعّل</th></tr></thead><tbody>
   ${S.types.map(t=>`<tr>
     <td><input class="inp" value="${esc(t.name)}" data-tn="${t.id}" aria-label="اسم الخطأ"></td>
-    <td><input class="inp num" type="number" min="0" max="100" value="${t.points}" data-tp="${t.id}" style="max-width:100px" aria-label="النقاط"></td>
     <td><input type="checkbox" ${t.active?'checked':''} data-ta="${t.id}" aria-label="مفعّل"></td></tr>`).join('')}
   </tbody></table></div>
   <form class="row" id="newType"><input class="inp" id="ntName" placeholder="اسم خطأ جديد" style="flex:1;min-width:200px" required>
-    <input class="inp num" id="ntPts" type="number" min="0" max="100" value="5" style="max-width:100px" aria-label="النقاط" required>
-    <button class="btn" type="submit">إضافة خطأ</button></form>
-  <div class="muted" style="font-size:.85rem">التعديل يسري على التقييمات الجديدة. لتطبيق القيم الجديدة على النتائج السابقة استخدم «إعادة احتساب» في صفحة النتائج.</div></section>`}
+    <button class="btn" type="submit">إضافة خطأ</button></form></section>`}
 
 function logView(){
   return`<div class="head"><div><h1>سجل العمليات</h1><div class="muted">كل ما جرى داخل البرنامج في هذه الجلسة</div></div></div>
@@ -690,9 +799,9 @@ root.addEventListener('submit',e=>{
     S.user=acc;S.view='';addLog('تسجيل دخول');render();
   }
   if(e.target.id==='newType'){
-    const n=document.getElementById('ntName').value.trim(),p=Number(document.getElementById('ntPts').value);
+    const n=document.getElementById('ntName').value.trim(),p=0;
     if(!n)return;
-    S.types.push({id:'t'+Date.now(),name:n,points:p,active:true});addLog(`إضافة نوع خطأ «${n}» بقيمة ${p}`);render();toast('تمت إضافة الخطأ');
+    S.types.push({id:'t'+Date.now(),name:n,points:p,active:true});addLog(`إضافة نوع خطأ «${n}»`);render();toast('تمت إضافة الخطأ');
   }
 });
 
@@ -705,11 +814,19 @@ root.addEventListener('click',e=>{
   if(a==='clearf'){S.f.from='';S.f.to='';render();return}
   if(a==='export'){exportXlsx(b.dataset.scope);return}
   if(a==='play'){togglePlay(b.dataset.play);return}
+  if(a==='skip'){if(b.dataset.id===playingId&&Number.isFinite(player.duration))player.currentTime=Math.min(player.duration,Math.max(0,player.currentTime+Number(b.dataset.s)));return}
+  if(a==='xlopen'){S.xlOpen=!b.parentElement.open;return}
+  if(a==='xlmove'){const i=Number(b.dataset.i),j=i+Number(b.dataset.d),c=S.xl.cols;if(c[j]){[c[i],c[j]]=[c[j],c[i]];persist();render()}return}
+  if(a==='xlreset'){S.xl=xlDefault();persist();render();return}
+  if(a==='otheradd'){if(addOther())render();else toast('اكتب الخطأ الأول');return}
+  if(a==='otherdel'){S.qd.extra.splice(Number(b.dataset.i),1);render();return}
   if(a==='slower'){setRate(-1);return}
+  if(a==='names'){S.namesOpen=!b.parentElement.open;return}
+  if(a==='delname'){delete S.emp[b.dataset.n];persist();render();return}
   if(a==='faster'){setRate(1);return}
   if(a==='qinc'||a==='qdec'){
     const id=b.dataset.t;S.qd.counts[id]=Math.max(0,(S.qd.counts[id]||0)+(a==='qinc'?1:-1));
-    document.getElementById('qc-'+id).textContent=S.qd.counts[id];document.getElementById('qscore').textContent=qScore();return}
+    document.getElementById('qc-'+id).textContent=S.qd.counts[id];return}
   if(a==='qcancel'){S.quick=null;render();return}
   if(a==='selall'){
     const list=S.calls.filter(c=>S.statusFilter==='all'||c.status===S.statusFilter);
@@ -721,7 +838,14 @@ root.addEventListener('click',e=>{
   if(a==='delno'){S.delAsk=null;render();return}
   if(a==='delgo'){const k=S.delAsk;if(k==='all')deleteCalls(S.calls.map(c=>c.id));else if(k==='sel')deleteCalls([...S.sel]);else if(k)deleteCalls([k]);return}
   if(a==='undo'){undoDelete();return}
-  if(a==='tx'){S.txOpen=S.txOpen===b.dataset.id?null:b.dataset.id;if(S.txOpen!==b.dataset.id&&T.run&&T.run.id===b.dataset.id){}render();return}
+  if(a==='tx'){
+    const id=b.dataset.id,c=S.calls.find(x=>x.id===id);
+    S.txOpen=S.txOpen===id?null:id;
+    if(S.txOpen===id&&c&&c._blob&&!(c.tx&&c.tx.text)&&autoTxSupported()){
+      if(!T.run){startAutoTx(id);return}
+      if(T.run.id!==id){S.txMsgFor=id;S.txMsg='هناك مكالمة أخرى يجري تفريغها الآن. انتظر انتهاءها ثم اضغط «تفريغ المكالمة».'}
+    }
+    render();return}
   if(a==='txauto'){startAutoTx(b.dataset.id);return}
   if(a==='txstop'){stopAutoTx(false);return}
   if(a==='txcopy'){
@@ -731,8 +855,8 @@ root.addEventListener('click',e=>{
     const c=S.calls.find(x=>x.id===b.dataset.id);const ta=document.getElementById('txa');
     const text=(ta&&ta.value)||(c&&c.tx&&c.tx.text)||'';if(!c||!text)return;
     (async()=>{
-      let dl=null;try{dl=DL}catch(e){dl=null}
-      if(!dl){toast('تعذر التنزيل. انسخ النص بدلًا من ذلك.',6000);return}
+      let dl=null;try{dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){dl=null}
+      if(!dl){toast('التنزيل غير متاح في طريقة العرض هذه. افتح الصفحة من رابطها داخل Claude، أو انسخ النص.',6000);return}
       try{await dl.save({filename:'نص_'+c.id+'.txt',data:new Blob(['﻿'+text],{type:'text/plain;charset=utf-8'})});toast('تم تجهيز الملف')}
       catch(err){if(err&&err.code==='declined')return;toast('تعذر حفظ الملف. حاول مرة أخرى.',5000)}
     })();return}
@@ -741,7 +865,8 @@ root.addEventListener('click',e=>{
     c.tx=null;S.txMsg='';addLog(`مسح نص المكالمة ${c.id}`);render();toast('تم مسح النص');return}
   if(a==='qsave'){
     const c=S.calls.find(x=>x.id===b.dataset.id);
-    const errs=S.types.filter(t=>(S.qd.counts[t.id]||0)>0).map(t=>({id:t.id,name:t.name,points:t.points,count:S.qd.counts[t.id]}));
+    addOther();
+    const errs=[...S.types.filter(t=>(S.qd.counts[t.id]||0)>0).map(t=>({id:t.id,name:t.name,points:t.points,count:S.qd.counts[t.id]})),...(S.qd.extra||[])];
     if(!errs.length){toast('اختر نوع خطأ واحدًا على الأقل، أو علّم «لا يوجد خطأ»');return}
     saveQuick(c,errs);S.quick=null;render();toast('تم حفظ الأخطاء');return}
   if(a==='cdet'){S.openCall=S.openCall===b.dataset.id?null:b.dataset.id;render();return}
@@ -780,9 +905,12 @@ root.addEventListener('click',e=>{
 
 root.addEventListener('change',async e=>{
   const t=e.target;
+  if(t.dataset.xlon!==undefined){S.xl.cols[t.dataset.xlon].on=t.checked;persist();return}
+  if(t.dataset.xlname!==undefined){S.xl.cols[t.dataset.xlname].name=t.value.trim();persist();return}
+  if(t.dataset.xlopt){const k=t.dataset.xlopt;S.xl[k]=k==='errSheet'?t.checked:k==='size'?Number(t.value):t.value;persist();return}
+  if(t.dataset.donor){const c=S.calls.find(x=>x.id===t.dataset.donor);if(c){c.donor=t.value.trim();addLog(`تعديل اسم المتبرع للمكالمة ${c.id}`);toast('تم حفظ اسم المتبرع')}return}
   if(t.dataset.q){quickToggle(t.dataset.q,t.dataset.id,t.checked);return}
   if(t.hasAttribute('data-txlang')){S.txLang=t.value;return}
-  if(t.hasAttribute('data-txmodel')){S.txModel=t.value;return}
   if(t.dataset.txa){
     const c=S.calls.find(x=>x.id===t.dataset.txa);if(!c||(T.run&&T.run.id===c.id))return;
     const v=t.value.trim();
@@ -804,8 +932,20 @@ root.addEventListener('change',async e=>{
   if(t.dataset.cd){const c=S.calls.find(x=>x.id===t.dataset.cd);c.date=t.value;addLog(`تعديل تاريخ المكالمة ${c.id} إلى ${t.value||'فارغ'}`);toast('تم تعديل تاريخ المكالمة');return}
   if(t.dataset.cc){const c=S.calls.find(x=>x.id===t.dataset.cc);c.customer=t.value.trim();addLog(`تعديل رقم العميل للمكالمة ${c.id}`);toast('تم تعديل رقم العميل');return}
   if(t.dataset.cdir){const c=S.calls.find(x=>x.id===t.dataset.cdir);c.direction=t.value;addLog(`تغيير نوع المكالمة ${c.id} إلى ${t.value}`);toast('تم تعديل نوع المكالمة');return}
+  if(t.dataset.code){
+    const c=S.calls.find(x=>x.id===t.dataset.code),v=t.value.trim();c.code=v;
+    if(c.agent){S.emp[c.agent]=v;S.calls.forEach(x=>{if(x.agent===c.agent&&!codeFromName(x.file))x.code=v});
+      document.querySelectorAll('[data-code]').forEach(el=>{const x=S.calls.find(y=>y.id===el.dataset.code);if(x)el.value=x.code||''})}
+    addLog(`تعديل كود الموظف للمكالمة ${c.id}`);toast('تم حفظ الكود');return}
   if(t.dataset.ca){
-    const c=S.calls.find(x=>x.id===t.dataset.ca);c.agent=t.value.trim();
+    const c=S.calls.find(x=>x.id===t.dataset.ca);const had=c.agent;c.agent=t.value.trim();
+    if(c.agent){
+      if(S.emp[c.agent])c.code=S.emp[c.agent];else{if(had&&had!==c.agent)c.code='';S.emp[c.agent]=c.code||''}
+      const dl=document.getElementById('agentNames');
+      if(dl&&![...dl.options].some(o=>o.value===c.agent))dl.appendChild(new Option(c.agent,c.agent));
+    }else c.code='';
+    const fc=codeFromName(c.file);if(fc){c.code=fc;if(c.agent)S.emp[c.agent]=fc}
+    const ci=[...document.querySelectorAll('[data-code]')].find(el=>el.dataset.code===c.id);if(ci)ci.value=c.code||'';
     if(S.evals[c.id])S.evals[c.id].agent=c.agent;
     addLog(`تعديل اسم الموظف للمكالمة ${c.id} إلى «${c.agent}»`);toast('تم تعديل اسم الموظف');return}
   if(t.dataset.sel){t.checked?S.sel.add(t.dataset.sel):S.sel.delete(t.dataset.sel);render();return}
@@ -814,7 +954,7 @@ root.addEventListener('change',async e=>{
   if(t.dataset.tn){const x=S.types.find(y=>y.id===t.dataset.tn);addLog(`تعديل اسم خطأ من «${x.name}» إلى «${t.value}»`);x.name=t.value;toast('تم التعديل');return}
   if(t.dataset.tp){const x=S.types.find(y=>y.id===t.dataset.tp);const v=Math.max(0,Number(t.value)||0);addLog(`تعديل قيمة الخطأ «${x.name}» من ${x.points} إلى ${v}`);x.points=v;toast('تم تعديل القيمة');return}
   if(t.dataset.ta){const x=S.types.find(y=>y.id===t.dataset.ta);x.active=t.checked;addLog(`${t.checked?'تفعيل':'إيقاف'} الخطأ «${x.name}»`);return}
-  if(t.id==='autoNext'){S.auto=t.checked;return}
+  if(t.id==='autoNext'){S.auto=t.checked;persist();return}
   if(t.id==='xl'&&t.files[0]){await importExcel(t.files[0]);t.value='';return}
   if(t.id==='aud'&&t.files.length){linkAudio([...t.files]);t.value='';return}
   if(t.id==='dirIn'&&t.files.length){const a=[...t.files].filter(isAudio);t.value='';if(!a.length){toast('لا توجد ملفات صوتية داخل هذا المجلد',5000);return}linkAudio(a);return}
@@ -823,10 +963,17 @@ root.addEventListener('change',async e=>{
     const c=currentCall();attachAudio(c,t.files[0]);c.file=c.file||t.files[0].name;
     addLog(`ربط تسجيل بالمكالمة ${c.id}`);S.playNext=false;render();toast('تم ربط التسجيل');return}
 });
+root.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='otherName'){e.preventDefault();if(addOther())render()}});
 root.addEventListener('input',e=>{
   const t=e.target;
   if(t.dataset.f==='q'){S.f.q=t.value;document.getElementById('resBox').innerHTML=resultsTable(evalsFiltered(true),true)}
   if(t.id==='notes')S.draft.notes=t.value;
+  if(t.dataset.seek&&t.dataset.seek===playingId&&Number.isFinite(player.duration))player.currentTime=t.value/1000*player.duration;
+  /* إكمال اسم الموظف أثناء الكتابة */
+  if(t.dataset.ca&&e.inputType==='insertText'&&t.value&&t.selectionStart===t.value.length){
+    const typed=t.value,m=Object.keys(S.emp).find(n=>n.length>typed.length&&n.startsWith(typed));
+    if(m){t.value=m;t.setSelectionRange(typed.length,m.length)}
+  }
 });
 
 document.getElementById('upOne').addEventListener('change',e=>{
@@ -836,29 +983,62 @@ document.getElementById('upOne').addEventListener('change',e=>{
 });
 
 /* ---------- تصدير إلى Excel ---------- */
+/* خارج Claude (استضافة خاصة): تنزيل عادي من المتصفح */
+const linkDownload={async save({filename,data}){const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}};
+/* شكل شيت الإكسل: الأعمدة وترتيبها وأساميها والألوان */
+const XL_COLS=[['رقم المكالمة',14,1],['الموظف',18,1],['كود الموظف',12,1],['اسم المتبرع',20,1],['العميل',16,1],['التاريخ',12,1],['النوع',8,1],['المدة',9,1],['ملف التسجيل',28,1],['الحالة',12,1],['عدد الأخطاء',12,1],['تفاصيل الأخطاء',40,1],['الملاحظات',36,1],['تاريخ التقييم',14,1],['قيّمها',12,1],['اتسمعت',9,1]];
+const xlDefault=()=>({cols:XL_COLS.map(([k])=>({k,name:k,on:true})),color:'#0b6e6e',size:11,errSheet:true});
+function xlCfg(saved){
+  const d=xlDefault();if(!saved||!saved.cols)return d;
+  const cols=saved.cols.filter(c=>XL_COLS.some(x=>x[0]===c.k));
+  d.cols.forEach(c=>{if(!cols.some(x=>x.k===c.k))cols.push(c)});
+  return{...d,...saved,cols};
+}
+function xlPanel(){
+  const x=S.xl;
+  return`<details class="xlbox" ${S.xlOpen?'open':''}><summary data-act="xlopen">شكل شيت الإكسل</summary>
+  <div class="muted" style="font-size:.85rem">علّم على العمود اللي عايزه يظهر، وغيّر اسمه، ورتّبه بالسهمين (أول عمود فوق هو أول عمود على اليمين في الشيت).</div>
+  ${x.cols.map((c,i)=>`<div class="xlrow"><input type="checkbox" data-xlon="${i}" ${c.on?'checked':''} aria-label="إظهار ${esc(c.k)}"><input class="inp" data-xlname="${i}" value="${esc(c.name)}" placeholder="${esc(c.k)}" aria-label="اسم عمود ${esc(c.k)}"><button type="button" class="btn sec sm" data-act="xlmove" data-i="${i}" data-d="-1" ${i?'':'disabled'} aria-label="لفوق">↑</button><button type="button" class="btn sec sm" data-act="xlmove" data-i="${i}" data-d="1" ${i<x.cols.length-1?'':'disabled'} aria-label="لتحت">↓</button></div>`).join('')}
+  <div class="row" style="margin-top:10px"><label class="chk">لون العناوين <input type="color" data-xlopt="color" value="${x.color}"></label>
+  <label class="chk">حجم الخط <select class="inp" style="width:auto;padding:2px 8px" data-xlopt="size">${[10,11,12,14,16].map(n=>`<option ${x.size===n?'selected':''}>${n}</option>`).join('')}</select></label>
+  <label class="chk"><input type="checkbox" data-xlopt="errSheet" ${x.errSheet?'checked':''}> شيت منفصل للأخطاء</label>
+  <button type="button" class="btn sec sm" data-act="xlreset">رجّع الشكل الأصلي</button></div></details>`;
+}
+function xlStyle(ws){
+  if(!ws['!ref'])return;
+  const r=XLSX.utils.decode_range(ws['!ref']),line={style:'thin',color:{rgb:'BFCBCE'}};
+  const h=S.xl.color.slice(1),light=parseInt(h.slice(0,2),16)*.299+parseInt(h.slice(2,4),16)*.587+parseInt(h.slice(4),16)*.114>150;
+  for(let R=r.s.r;R<=r.e.r;R++)for(let C=r.s.c;C<=r.e.c;C++){
+    const a=XLSX.utils.encode_cell({r:R,c:C}),cell=ws[a]||(ws[a]={t:'s',v:''});
+    cell.s={font:{sz:S.xl.size,bold:R===0,color:{rgb:R===0&&!light?'FFFFFF':'000000'}},alignment:{horizontal:'center',vertical:'center',wrapText:true},border:{top:line,bottom:line,left:line,right:line}};
+    if(R===0)cell.s.fill={patternType:'solid',fgColor:{rgb:h.toUpperCase()}};
+  }
+}
 async function exportXlsx(scope){
   if(typeof XLSX==='undefined'){toast('تعذر تحميل مكتبة Excel. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.',5000);return}
   const evs=scope==='results'?evalsFiltered(true):Object.values(S.evals);
   const calls=scope==='results'?S.calls.filter(c=>evs.some(e=>e.callId===c.id)):S.calls;
   if(!calls.length){toast('لا توجد بيانات للتصدير',4000);return}
   let dl=null;
-  try{dl=DL}catch(e){dl=null}
-  if(!dl){toast('تعذر التصدير.',7000);return}
-  const H1=['رقم المكالمة','الموظف','العميل','التاريخ','النوع','المدة','ملف التسجيل','الحالة','الدرجة','عدد الأخطاء','تفاصيل الأخطاء','الملاحظات','تاريخ التقييم','قيّمها','نص المكالمة'];
+  try{dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){dl=null}
+  if(!dl)dl=linkDownload;
   const rows1=calls.map(c=>{const e=S.evals[c.id];return{
-    'رقم المكالمة':c.id,'الموظف':c.agent,'العميل':c.customer,'التاريخ':c.date,'النوع':c.direction,'المدة':c.duration,'ملف التسجيل':c.file,'الحالة':statusPill(c.status)[0],
-    'الدرجة':e?e.score:'','عدد الأخطاء':e?e.errors.reduce((a,x)=>a+x.count,0):'','تفاصيل الأخطاء':e?e.errors.map(x=>x.name+' × '+x.count).join('، '):'',
-    'الملاحظات':e?e.notes:'','تاريخ التقييم':e?e.date:'','قيّمها':e?e.by:'','نص المكالمة':c.tx&&c.tx.text?c.tx.text.slice(0,32000):''}});
-  const H2=['رقم المكالمة','الموظف','تاريخ التقييم','نوع الخطأ','العدد','النقاط المخصومة'];
+    'رقم المكالمة':c.id,'الموظف':c.agent,'كود الموظف':c.code||'','اسم المتبرع':c.donor||'','اتسمعت':c.heard?'نعم':'لا','العميل':c.customer,'التاريخ':c.date,'النوع':c.direction,'المدة':c.duration,'ملف التسجيل':c.file,'الحالة':statusPill(c.status)[0],
+    'عدد الأخطاء':e?e.errors.reduce((a,x)=>a+x.count,0):'','تفاصيل الأخطاء':e?e.errors.map(x=>x.name+' × '+x.count).join('، '):'',
+    'الملاحظات':e?e.notes:'','تاريخ التقييم':e?e.date:'','قيّمها':e?e.by:''}});
+  const H2=['رقم المكالمة','الموظف','تاريخ التقييم','نوع الخطأ','العدد'];
   const rows2=[];
-  evs.forEach(e=>e.errors.forEach(x=>rows2.push({'رقم المكالمة':e.callId,'الموظف':e.agent,'تاريخ التقييم':e.date,'نوع الخطأ':x.name,'العدد':x.count,'النقاط المخصومة':x.points*x.count})));
-  const ws1=XLSX.utils.json_to_sheet(rows1,{header:H1});
+  evs.forEach(e=>e.errors.forEach(x=>rows2.push({'رقم المكالمة':e.callId,'الموظف':e.agent,'تاريخ التقييم':e.date,'نوع الخطأ':x.name,'العدد':x.count})));
+  const cols=S.xl.cols.filter(c=>c.on);
+  if(!cols.length){toast('اختر عمود واحد على الأقل من «شكل شيت الإكسل»',5000);return}
+  const ws1=XLSX.utils.aoa_to_sheet([cols.map(c=>c.name||c.k),...rows1.map(r=>cols.map(c=>r[c.k]??''))]);
   const ws2=XLSX.utils.json_to_sheet(rows2,{header:H2});
-  ws1['!cols']=[14,18,16,12,8,9,22,14,8,10,40,36,14,12,60].map(w=>({wch:w}));
-  ws2['!cols']=[14,18,14,36,8,14].map(w=>({wch:w}));
+  ws1['!cols']=cols.map(c=>({wch:XL_COLS.find(x=>x[0]===c.k)[1]}));
+  ws2['!cols']=[14,18,14,36,8].map(w=>({wch:w}));
+  xlStyle(ws1);xlStyle(ws2);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws1,'المكالمات');
-  XLSX.utils.book_append_sheet(wb,ws2,'الأخطاء');
+  if(S.xl.errSheet)XLSX.utils.book_append_sheet(wb,ws2,'الأخطاء');
   wb.Workbook={Views:[{RTL:true}]};
   try{
     const out=XLSX.write(wb,{bookType:'xlsx',type:'array'});
@@ -919,7 +1099,7 @@ async function importExcel(file){
     toast(`تم استيراد ${added} مكالمة`+(skipped?`، وتخطي ${skipped} مكررة`:'')+(noAgent?`، و${noAgent} فارغة`:''));
   }catch(err){toast('تعذر قراءة الملف. تأكد أنه ملف Excel أو CSV سليم.')}
 }
-const AUDIO_EXT={mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',ogg:'audio/ogg',oga:'audio/ogg',opus:'audio/ogg',aac:'audio/aac',flac:'audio/flac',wma:'audio/x-ms-wma',amr:'audio/amr',mp4:'audio/mp4',webm:'audio/webm'};
+const AUDIO_EXT={mp3:'audio/mpeg',wav:'audio/wav',wave:'audio/wav',m4a:'audio/mp4',ogg:'audio/ogg',oga:'audio/ogg',opus:'audio/ogg',aac:'audio/aac',flac:'audio/flac',wma:'audio/x-ms-wma',amr:'audio/amr',mp4:'audio/mp4',webm:'audio/webm'};
 const extOf=n=>(String(n).split('.').pop()||'').toLowerCase();
 const isAudio=f=>(f.type&&f.type.startsWith('audio/'))||!!AUDIO_EXT[extOf(f.name)];
 async function openArchive(file){
@@ -947,10 +1127,22 @@ function dateFromFile(f){
 }
 const dirFromName=n=>String(n).includes('6400')?'وارد':'صادر';
 function toDir(v,name){const t=String(v||'').trim().toLowerCase();if(t==='وارد'||t==='in'||t==='inbound')return'وارد';if(t==='صادر'||t==='out'||t==='outbound')return'صادر';return dirFromName(name)}
+/* شكل اسم الملف: auto-الوقت-كود الموظف-رقم العميل */
+function codeFromName(n){
+  const m=String(n||'').replace(/\.[^.]+$/,'').replace(/\s*\(\d{1,2}\)\s*$/,'').trim().match(/-\d{9,11}(?:\.\d+)?-(\d{2,6})-\+?\d{3,14}$/);
+  return m?m[1]:'';
+}
 function phoneFromName(n){
-  const m=String(n).match(/(?<!\d)(?:(?:\+|00)?20)?(0?1[0125]\d{8})(?!\d)/);
-  if(!m)return'';
-  return m[1].startsWith('0')?m[1]:'0'+m[1];
+  const mob=s=>{const m=s.match(/(?<!\d)(?:(?:\+|00)?20)?(0?1[0125]\d{8})(?!\d)/);return m?(m[1].startsWith('0')?m[1]:'0'+m[1]):''};
+  /* الرقم اللي قبل امتداد الملف مباشرة: موبايل أو أرضي */
+  const stem=String(n).replace(/\.[^.]+$/,'').replace(/\s*\(\d{1,2}\)\s*$/,'').replace(/[\s_\-\])]+$/,'');
+  const t=stem.match(/(?<!\d)((?:0\d{1,2}[- ])?\+?\d{7,14})$/);
+  if(t){
+    const d=t[1].replace(/[- ]/g,'');
+    if(mob(d))return mob(d);
+    if(!/^20\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(\d{4}|\d{6})?$/.test(d))return d;
+  }
+  return mob(String(n));
 }
 function linkAudio(files){
   const stem=n=>String(n).replace(/\.[^.]+$/,'').trim().toLowerCase();
@@ -960,11 +1152,11 @@ function linkAudio(files){
     const c=S.calls.find(c=>stem(c.file)===sm||String(c.id).toLowerCase()===sm);
     const url=URL.createObjectURL(f);
     const ph=phoneFromName(f.name),cd=dateFromFile(f),dr=dirFromName(f.name);
-    if(c){if(c.audioUrl){try{URL.revokeObjectURL(c.audioUrl)}catch(e){}}c.audioUrl=url;c._blob=f;c._blobSaved=false;if(!c.file)c.file=f.name;if(!c.customer&&ph){c.customer=ph;phones++}if(!c.date&&cd)c.date=cd;if(!c.direction)c.direction=dr;linked++}
+    if(c){if(c.audioUrl){try{URL.revokeObjectURL(c.audioUrl)}catch(e){}}c.audioUrl=url;c._blob=f;c._blobSaved=false;if(!c.file)c.file=f.name;if(!c.code)c.code=codeFromName(f.name);if(!c.customer&&ph){c.customer=ph;phones++}if(!c.date&&cd)c.date=cd;if(!c.direction)c.direction=dr;linked++}
     else{
       let id=f.name.replace(/\.[^.]+$/,'').trim()||('MQ-'+(1001+S.calls.length));
       while(S.calls.some(x=>x.id===id))id+='_';
-      S.calls.push({id,agent:'',customer:ph,date:cd,duration:'',file:f.name,direction:dr,audioUrl:url,_blob:f,_blobSaved:false,status:'new'});created++;if(ph)phones++;
+      S.calls.push({id,agent:'',code:codeFromName(f.name),customer:ph,date:cd,duration:'',file:f.name,direction:dr,audioUrl:url,_blob:f,_blobSaved:false,status:'new'});created++;if(ph)phones++;
     }
   });
   const msg=`تم ربط ${linked} تسجيل بمكالمات موجودة، وإنشاء ${created} مكالمة جديدة من ملفات لم تطابق أي مكالمة`+(phones?`. واستُخرج ${phones} رقم عميل من أسماء الملفات.`:'. لم أجد رقم عميل في أسماء الملفات.');
